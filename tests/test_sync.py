@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from scripts.install import install_profiles
-from scripts.lib.manifest import compute_sha256, load_manifest, save_manifest
+from scripts.lib.manifest import load_manifest, save_manifest
 from scripts.sync import sync_project
 
 
@@ -53,7 +53,9 @@ class TestSync(unittest.TestCase):
         self.assertEqual(code, 0)
 
         # Local modification must be preserved!
-        self.assertEqual(base_file.read_text(encoding="utf-8"), "# user manually modified this line\n")
+        self.assertEqual(
+            base_file.read_text(encoding="utf-8"), "# user manually modified this line\n"
+        )
 
     def test_sync_force_overwrites_conflict(self):
         install_profiles(self.target_dir, ["c"])
@@ -81,6 +83,28 @@ class TestSync(unittest.TestCase):
         compiled_file = self.target_dir / ".clang-format"
         self.assertTrue(compiled_file.exists())
         self.assertIn("ColumnLimit: 140", compiled_file.read_text(encoding="utf-8"))
+
+    def test_sync_typescript_preserves_and_restores_wrappers(self):
+        install_profiles(self.target_dir, ["typescript"])
+
+        biome_wrapper = self.target_dir / "biome.json"
+        tsconfig_wrapper = self.target_dir / "tsconfig.json"
+        custom_biome = '{"extends": ["./biome.base.json"], "files": {"includes": ["src/**"]}}\n'
+        biome_wrapper.write_text(custom_biome, encoding="utf-8")
+        tsconfig_wrapper.unlink()
+
+        code = sync_project(self.target_dir)
+        self.assertEqual(code, 0)
+
+        # Custom biome.json preserved; deleted tsconfig.json restored
+        self.assertEqual(biome_wrapper.read_text(encoding="utf-8"), custom_biome)
+        self.assertTrue(tsconfig_wrapper.exists())
+
+        manifest = load_manifest(self.target_dir)
+        self.assertIsNotNone(manifest)
+        assert manifest is not None
+        self.assertIsNone(manifest.get_file("biome.json"))
+        self.assertIsNone(manifest.get_file("tsconfig.json"))
 
 
 if __name__ == "__main__":

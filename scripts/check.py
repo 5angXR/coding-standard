@@ -7,18 +7,26 @@ import argparse
 import sys
 from pathlib import Path
 
+try:
+    from scripts.lib.manifest import (
+        MANIFEST_FILENAME,
+        compute_sha256,
+        load_manifest,
+    )
+    from scripts.lib.profiles import AVAILABLE_PROFILES, get_profile_files
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from scripts.lib.manifest import (
+        MANIFEST_FILENAME,
+        compute_sha256,
+        load_manifest,
+    )
+    from scripts.lib.profiles import AVAILABLE_PROFILES, get_profile_files
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
-
-from scripts.lib.manifest import (
-    MANIFEST_FILENAME,
-    compute_sha256,
-    load_manifest,
-)
-from scripts.lib.profiles import AVAILABLE_PROFILES, get_profile_files
 
 
-def get_current_version() -> str:
+def get_curr_version() -> str:
     version_file = REPO_ROOT / "VERSION"
     if version_file.exists():
         return version_file.read_text(encoding="utf-8").strip()
@@ -54,7 +62,7 @@ def check_project(target_dir: Path) -> int:
     warnings: list[str] = []
     checks_passed = 0
 
-    repo_version = get_current_version()
+    repo_version = get_curr_version()
     if manifest.version != repo_version:
         warnings.append(
             f"Standard version mismatch: project has v{manifest.version}, repo is at v{repo_version}.\n"
@@ -64,7 +72,9 @@ def check_project(target_dir: Path) -> int:
     # Validate profiles
     for p in manifest.profiles:
         if p not in AVAILABLE_PROFILES:
-            issues.append(f"Invalid profile recorded in manifest: '{p}' (valid: {AVAILABLE_PROFILES})")
+            issues.append(
+                f"Invalid profile recorded in manifest: '{p}' (valid: {AVAILABLE_PROFILES})"
+            )
         else:
             checks_passed += 1
 

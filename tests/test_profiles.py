@@ -1,6 +1,7 @@
 """Unit tests for scripts/lib/profiles.py."""
 
 import unittest
+from pathlib import Path
 
 from scripts.lib.profiles import (
     AVAILABLE_PROFILES,
@@ -9,6 +10,8 @@ from scripts.lib.profiles import (
     validate_profiles,
 )
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 
 class TestProfiles(unittest.TestCase):
     def test_normalize_profile_name(self):
@@ -16,14 +19,21 @@ class TestProfiles(unittest.TestCase):
         self.assertEqual(normalize_profile_name("C"), "c")
         self.assertEqual(normalize_profile_name("RUST"), "rust")
         self.assertEqual(normalize_profile_name("python"), "python")
+        self.assertEqual(normalize_profile_name("ts"), "typescript")
+        self.assertEqual(normalize_profile_name("TypeScript"), "typescript")
 
     def test_validate_profiles(self):
-        valid, invalid = validate_profiles(["c", "embedded-c", "rust", "nonexistent"])
+        valid, invalid = validate_profiles(
+            ["c", "embedded-c", "rust", "typescript", "ts", "nonexistent"]
+        )
         self.assertIn("c", valid)
         self.assertIn("rust", valid)
+        self.assertIn("typescript", valid)
         self.assertEqual(invalid, ["nonexistent"])
-        # embedded-c normalized to c and deduplicated
+        # embedded-c normalized to c and ts normalized to typescript, then deduplicated
         self.assertEqual(valid.count("c"), 1)
+        self.assertEqual(valid.count("typescript"), 1)
+        self.assertIn("typescript", AVAILABLE_PROFILES)
 
     def test_get_profile_files(self):
         c_files = get_profile_files("c")
@@ -42,6 +52,19 @@ class TestProfiles(unittest.TestCase):
         self.assertTrue(any(f.src_rel_path == ".editorconfig" for f in common_files))
         self.assertTrue(any(f.src_rel_path == "sgconfig.yml" for f in common_files))
         self.assertTrue(any(f.src_rel_path == "abbreviations.base.toml" for f in common_files))
+
+        ts_files = get_profile_files("typescript")
+        ts_paths = {f.src_rel_path for f in ts_files}
+        self.assertEqual(
+            ts_paths,
+            {"biome.base.json", "biome.json", "tsconfig.base.json", "tsconfig.json"},
+        )
+
+    def test_abbreviations_include_curr_and_prev(self):
+        abbr_file = REPO_ROOT / "profiles" / "common" / "abbreviations.base.toml"
+        content = abbr_file.read_text(encoding="utf-8")
+        self.assertIn('current = "curr"', content)
+        self.assertIn('previous = "prev"', content)
 
 
 if __name__ == "__main__":

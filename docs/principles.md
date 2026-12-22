@@ -1,6 +1,6 @@
 # 通用工程原则与编码基线 (General Engineering Principles)
 
-本文档定义跨语言(C, Rust, Python 等)通用的软件工程与编码质量基线. 所有接入本规范的项目均应遵循本准则.
+本文档定义跨语言(C, Rust, Python, TypeScript 等)通用的软件工程与编码质量基线. 所有接入本规范的项目均应遵循本准则.
 
 ## 1. 规范级别定义 (RFC 2119)
 
@@ -17,9 +17,9 @@
 | ID | 规则描述 | 级别 | 适用范围 | 检查方式 |
 | :--- | :--- | :--- | :--- | :--- |
 | **GEN-NAM-01** | 标识符命名必须准确表达其业务含义或技术职责, 禁止使用单字母(循环计数 `i`, `j` 除外)或无意义拼音缩写. | **MUST** | 全语言 | Code Review |
-| **GEN-NAM-02** | 遵循所在语言的命名习惯(C/Rust 函数与变量使用 `snake_case`, 类型与结构体使用 `PascalCase`; Python 类使用 `PascalCase`, 函数变量使用 `snake_case`; 常量使用 `UPPER_SNAKE_CASE`). | **MUST** | 全语言 | Linter / Review |
+| **GEN-NAM-02** | 遵循所在语言的命名习惯(C/Rust 函数与变量使用 `snake_case`, 类型与结构体使用 `PascalCase`; Python 类使用 `PascalCase`, 函数变量使用 `snake_case`; TypeScript 类型/接口/组件使用 `PascalCase`, 函数与变量使用 `camelCase`; 常量使用 `UPPER_SNAKE_CASE`). | **MUST** | 全语言 | Linter / Review |
 | **GEN-NAM-03** | 布尔类型变量与函数应具有明确的是非语义, 推荐以 `is_`, `has_`, `can_`, `should_` 开头. | **SHOULD** | 全语言 | Code Review |
-| **GEN-NAM-04** | 遇到常见可缩写词汇时, 函数与变量命名应采用统一的标准缩写(如 `button` -> `btn`, `count` -> `cnt`, `event` -> `evt`, `buffer` -> `buf`, `length` -> `len`, `config` -> `cfg`, `message` -> `msg`, `context` -> `ctx`, `device` -> `dev`, `number` -> `num`, `pointer` -> `ptr`, `string` -> `str`, `value` -> `val`, `initialize` -> `init`, `calculate` -> `calc`, `arguments` -> `args` 等), 禁止自创生僻缩写或同一词汇在同一模块中全拼与缩写混用. | **SHOULD** | 全语言 | ast-grep / Review |
+| **GEN-NAM-04** | 遇到常见可缩写词汇时, 标识符(函数, 变量, 字段/属性, 类型等)命名应采用统一的标准缩写(如 `button` -> `btn`, `count` -> `cnt`, `event` -> `evt`, `buffer` -> `buf`, `length` -> `len`, `config` -> `cfg`, `message` -> `msg`, `context` -> `ctx`, `device` -> `dev`, `number` -> `num`, `pointer` -> `ptr`, `string` -> `str`, `value` -> `val`, `initialize` -> `init`, `calculate` -> `calc`, `argument` -> `arg`, `current` -> `curr`, `previous` -> `prev` 等), 禁止自创生僻缩写或同一词汇在同一模块中全拼与缩写混用. | **SHOULD** | 全语言 | ast-grep / Review |
 
 ### 2.2 复杂度与函数职责
 
@@ -59,7 +59,7 @@
 
 | ID | 规则描述 | 级别 | 适用范围 | 检查方式 |
 | :--- | :--- | :--- | :--- | :--- |
-| **GEN-DEP-01** | 生产项目必须使用确定性的依赖锁定机制(如 `Cargo.lock`,`poetry.lock`/`requirements.txt` 固定版本, 明确的 C 第三方源码 tag 或 submodule commit). | **MUST** | 全语言 | CI / Audit |
+| **GEN-DEP-01** | 生产项目必须使用确定性的依赖锁定机制(如 `Cargo.lock`, `poetry.lock`/`requirements.txt` 固定版本, `pnpm-lock.yaml`/`package-lock.json`, 明确的 C 第三方源码 tag 或 submodule commit). | **MUST** | 全语言 | CI / Audit |
 | **GEN-DEP-02** | 严禁引入许可证不合规或未经验证的边缘第三方依赖. 引入新依赖前应评估其维护活跃度, 代码体量与安全面. | **SHOULD** | 全语言 | Dependency Review |
 
 ### 2.7 自动化测试与可验证性

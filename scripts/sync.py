@@ -9,25 +9,50 @@ import shutil
 import sys
 from pathlib import Path
 
+try:
+    from scripts.lib.compiler import (
+        compile_ast_grep_rules,
+        compile_clang_format,
+        compile_ruff,
+        compile_rustfmt,
+        compile_typescript,
+    )
+    from scripts.lib.manifest import (
+        ManagedFile,
+        compute_sha256,
+        load_manifest,
+        save_manifest,
+    )
+    from scripts.lib.profiles import (
+        LANGUAGE_PROFILES,
+        UNMANAGED_WRAPPER_FILES,
+        get_profile_files,
+    )
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from scripts.lib.compiler import (
+        compile_ast_grep_rules,
+        compile_clang_format,
+        compile_ruff,
+        compile_rustfmt,
+        compile_typescript,
+    )
+    from scripts.lib.manifest import (
+        ManagedFile,
+        compute_sha256,
+        load_manifest,
+        save_manifest,
+    )
+    from scripts.lib.profiles import (
+        LANGUAGE_PROFILES,
+        UNMANAGED_WRAPPER_FILES,
+        get_profile_files,
+    )
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
-
-from scripts.lib.compiler import (
-    compile_ast_grep_rules,
-    compile_clang_format,
-    compile_ruff,
-    compile_rustfmt,
-)
-from scripts.lib.manifest import (
-    ManagedFile,
-    compute_sha256,
-    load_manifest,
-    save_manifest,
-)
-from scripts.lib.profiles import get_profile_files
 
 
-def get_current_version() -> str:
+def get_curr_version() -> str:
     version_file = REPO_ROOT / "VERSION"
     if version_file.exists():
         return version_file.read_text(encoding="utf-8").strip()
@@ -56,10 +81,10 @@ def sync_project(target_dir: Path, force: bool = False) -> int:
         )
         return 1
 
-    current_version = get_current_version()
+    curr_version = get_curr_version()
     old_version = manifest.version
     print(f"[sync] Synchronizing target: {target_dir}")
-    print(f"[sync] Version in project: v{old_version} -> Current standard: v{current_version}")
+    print(f"[sync] Version in project: v{old_version} -> Current standard: v{curr_version}")
     print(f"[sync] Active profiles: {', '.join(manifest.profiles)}")
 
     profiles_dir = REPO_ROOT / "profiles"
@@ -82,12 +107,11 @@ def sync_project(target_dir: Path, force: bool = False) -> int:
                 print(f"[ERROR] {e}", file=sys.stderr)
                 return 1
 
-            # Skip ruff.toml sync (project wrapper)
-            if spec.target_rel_path == "ruff.toml" and dest_file.exists():
+            # Skip project-side wrapper files sync when already present
+            if spec.target_rel_path in UNMANAGED_WRAPPER_FILES and dest_file.exists():
                 continue
 
             existing_entry = manifest.get_file(spec.target_rel_path)
-            src_sha = compute_sha256(src_file)
 
             if dest_file.exists():
                 curr_sha = compute_sha256(dest_file)
@@ -99,48 +123,65 @@ def sync_project(target_dir: Path, force: bool = False) -> int:
                         )
                         continue
                     else:
-                        print(f"[sync] Force overwriting locally modified file: {spec.target_rel_path}")
+                        print(
+                            f"[sync] Force overwriting locally modified file: {spec.target_rel_path}"
+                        )
 
             # Safe update
             dest_file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_file, dest_file)
             new_sha = compute_sha256(dest_file)
 
-            manifest.upsert_file(
-                ManagedFile(
-                    path=spec.target_rel_path,
-                    profile=profile,
-                    sha256=new_sha,
-                    is_base=spec.is_base,
+            if spec.target_rel_path not in UNMANAGED_WRAPPER_FILES:
+                manifest.upsert_file(
+                    ManagedFile(
+                        path=spec.target_rel_path,
+                        profile=profile,
+                        sha256=new_sha,
+                        is_base=spec.is_base,
+                    )
                 )
-            )
             updated_files.append(spec.target_rel_path)
 
             # Re-compile base outputs with project overrides
             if spec.is_base:
                 if profile == "c":
                     compiled_file = target_dir / spec.compiled_filename
-                    override_file = target_dir / spec.override_filename if spec.override_filename else None
+                    override_file = (
+                        target_dir / spec.override_filename if spec.override_filename else None
+                    )
                     compile_clang_format(dest_file, override_file, compiled_file)
                     updated_files.append(f"{spec.compiled_filename} (recompiled)")
                 elif profile == "rust":
                     compiled_file = target_dir / spec.compiled_filename
-                    override_file = target_dir / spec.override_filename if spec.override_filename else None
+                    override_file = (
+                        target_dir / spec.override_filename if spec.override_filename else None
+                    )
                     compile_rustfmt(dest_file, override_file, compiled_file)
                     updated_files.append(f"{spec.compiled_filename} (recompiled)")
                 elif profile == "python":
                     default_ruff = profiles_dir / "python" / "ruff.toml"
                     compile_ruff(dest_file, default_ruff, target_dir)
+                elif profile == "typescript":
+                    default_biome = profiles_dir / "typescript" / "biome.json"
+                    default_tsconfig = profiles_dir / "typescript" / "tsconfig.json"
+                    compile_typescript(default_biome, default_tsconfig, target_dir)
                 elif profile == "common":
                     compiled_file = target_dir / spec.compiled_filename
-                    override_file = target_dir / spec.override_filename if spec.override_filename else None
-                    active_langs = [p for p in manifest.profiles if p in ("c", "rust", "python")]
-                    compile_ast_grep_rules(dest_file, override_file, compiled_file, languages=active_langs or None)
+                    override_file = (
+                        target_dir / spec.override_filename if spec.override_filename else None
+                    )
+                    active_langs = [p for p in manifest.profiles if p in LANGUAGE_PROFILES]
+                    compile_ast_grep_rules(
+                        dest_file, override_file, compiled_file, languages=active_langs or None
+                    )
                     updated_files.append(f"{spec.compiled_filename} (recompiled)")
 
     # Refresh manifest version and timestamp
-    manifest.version = current_version
-    manifest.updated_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    manifest.version = curr_version
+    manifest.updated_at = datetime.datetime.now(datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
     save_manifest(target_dir, manifest)
 
     # Report results
@@ -153,8 +194,14 @@ def sync_project(target_dir: Path, force: bool = False) -> int:
         print("\n[WARNING] Conflicts detected (preserved without overwriting):", file=sys.stderr)
         for f in conflict_files:
             print(f"  ! {f}", file=sys.stderr)
-        print("Hint: If you wish to overwrite your local modifications, run with --force.", file=sys.stderr)
-        print("Hint: To preserve custom rules permanently, put them in .override files.", file=sys.stderr)
+        print(
+            "Hint: If you wish to overwrite your local modifications, run with --force.",
+            file=sys.stderr,
+        )
+        print(
+            "Hint: To preserve custom rules permanently, put them in .override files.",
+            file=sys.stderr,
+        )
     if missing_in_repo:
         print("\n[WARNING] Files missing in standard repo:", file=sys.stderr)
         for f in missing_in_repo:

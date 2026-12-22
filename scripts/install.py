@@ -4,37 +4,60 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import sys
 from pathlib import Path
 
-# Add scripts directory to sys.path so scripts/lib can be imported directly
+try:
+    from scripts.lib.compiler import (
+        compile_ast_grep_rules,
+        compile_clang_format,
+        compile_ruff,
+        compile_rustfmt,
+        compile_typescript,
+    )
+    from scripts.lib.manifest import (
+        ManagedFile,
+        Manifest,
+        compute_sha256,
+        load_manifest,
+        save_manifest,
+    )
+    from scripts.lib.profiles import (
+        AVAILABLE_PROFILES,
+        LANGUAGE_PROFILES,
+        UNMANAGED_WRAPPER_FILES,
+        get_profile_files,
+        validate_profiles,
+    )
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from scripts.lib.compiler import (
+        compile_ast_grep_rules,
+        compile_clang_format,
+        compile_ruff,
+        compile_rustfmt,
+        compile_typescript,
+    )
+    from scripts.lib.manifest import (
+        ManagedFile,
+        Manifest,
+        compute_sha256,
+        load_manifest,
+        save_manifest,
+    )
+    from scripts.lib.profiles import (
+        AVAILABLE_PROFILES,
+        LANGUAGE_PROFILES,
+        UNMANAGED_WRAPPER_FILES,
+        get_profile_files,
+        validate_profiles,
+    )
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
-
-from scripts.lib.compiler import (
-    compile_ast_grep_rules,
-    compile_clang_format,
-    compile_ruff,
-    compile_rustfmt,
-)
-from scripts.lib.manifest import (
-    ManagedFile,
-    Manifest,
-    compute_sha256,
-    load_manifest,
-    save_manifest,
-)
-from scripts.lib.profiles import (
-    AVAILABLE_PROFILES,
-    get_profile_files,
-    normalize_profile_name,
-    validate_profiles,
-)
 
 
-def get_current_version() -> str:
+def get_curr_version() -> str:
     version_file = REPO_ROOT / "VERSION"
     if version_file.exists():
         return version_file.read_text(encoding="utf-8").strip()
@@ -64,14 +87,17 @@ def install_profiles(
     valid_profiles, invalid_profiles = validate_profiles(requested_profiles)
     if invalid_profiles:
         print(f"[ERROR] Invalid profile(s): {', '.join(invalid_profiles)}", file=sys.stderr)
-        print(f"Available profiles: {', '.join(AVAILABLE_PROFILES)} (aliases: embedded-c -> c)", file=sys.stderr)
+        print(
+            f"Available profiles: {', '.join(AVAILABLE_PROFILES)} (aliases: embedded-c -> c, ts -> typescript)",
+            file=sys.stderr,
+        )
         return 1
 
     # 'common' profile is always included
     if "common" not in valid_profiles:
         valid_profiles.insert(0, "common")
 
-    version = get_current_version()
+    version = get_curr_version()
     manifest = load_manifest(target_dir) or Manifest(version=version)
     manifest.version = version
 
@@ -82,6 +108,7 @@ def install_profiles(
     skipped_files: list[str] = []
     errors: list[str] = []
 
+    preexisting_wrappers = {w for w in UNMANAGED_WRAPPER_FILES if (target_dir / w).exists()}
     profiles_dir = REPO_ROOT / "profiles"
 
     for profile in valid_profiles:
@@ -106,9 +133,10 @@ def install_profiles(
                 is_unmanaged = existing_entry is None
 
                 if (is_modified or is_unmanaged) and not force:
-                    # Special exception: if target is ruff.toml and it exists, we don't overwrite it
-                    if spec.target_rel_path == "ruff.toml":
-                        skipped_files.append(f"{spec.target_rel_path} (exists, left untouched)")
+                    # Leave project-editable wrapper files untouched without overwriting
+                    if spec.target_rel_path in UNMANAGED_WRAPPER_FILES:
+                        if spec.target_rel_path in preexisting_wrappers:
+                            skipped_files.append(f"{spec.target_rel_path} (exists, left untouched)")
                         continue
                     skipped_files.append(
                         f"{spec.target_rel_path} (already exists and has local changes; use --force to overwrite)"
@@ -121,8 +149,8 @@ def install_profiles(
             new_sha = compute_sha256(dest_file)
 
             # Record in manifest if it is a managed file
-            # For ruff.toml (the project-side wrapper), we don't track its SHA so user can freely edit
-            if spec.target_rel_path != "ruff.toml":
+            # Project-side wrapper files are excluded from SHA tracking so users can freely edit them
+            if spec.target_rel_path not in UNMANAGED_WRAPPER_FILES:
                 manifest.upsert_file(
                     ManagedFile(
                         path=spec.target_rel_path,
@@ -137,28 +165,49 @@ def install_profiles(
             if spec.is_base:
                 if profile == "c":
                     compiled_file = target_dir / spec.compiled_filename
-                    override_file = target_dir / spec.override_filename if spec.override_filename else None
+                    override_file = (
+                        target_dir / spec.override_filename if spec.override_filename else None
+                    )
                     compile_clang_format(dest_file, override_file, compiled_file)
                     installed_files.append(spec.compiled_filename)
                 elif profile == "rust":
                     compiled_file = target_dir / spec.compiled_filename
-                    override_file = target_dir / spec.override_filename if spec.override_filename else None
+                    override_file = (
+                        target_dir / spec.override_filename if spec.override_filename else None
+                    )
                     compile_rustfmt(dest_file, override_file, compiled_file)
                     installed_files.append(spec.compiled_filename)
                 elif profile == "python":
                     default_ruff = profiles_dir / "python" / "ruff.toml"
                     compile_ruff(dest_file, default_ruff, target_dir)
+                    if "ruff.toml" not in preexisting_wrappers:
+                        installed_files.append("ruff.toml")
+                elif profile == "typescript":
+                    default_biome = profiles_dir / "typescript" / "biome.json"
+                    default_tsconfig = profiles_dir / "typescript" / "tsconfig.json"
+                    compile_typescript(default_biome, default_tsconfig, target_dir)
+                    if (
+                        spec.compiled_filename
+                        and spec.compiled_filename not in preexisting_wrappers
+                    ):
+                        installed_files.append(spec.compiled_filename)
                 elif profile == "common":
                     compiled_file = target_dir / spec.compiled_filename
-                    override_file = target_dir / spec.override_filename if spec.override_filename else None
-                    active_langs = [p for p in valid_profiles if p in ("c", "rust", "python")]
-                    compile_ast_grep_rules(dest_file, override_file, compiled_file, languages=active_langs or None)
+                    override_file = (
+                        target_dir / spec.override_filename if spec.override_filename else None
+                    )
+                    active_langs = [p for p in manifest.profiles if p in LANGUAGE_PROFILES]
+                    compile_ast_grep_rules(
+                        dest_file, override_file, compiled_file, languages=active_langs or None
+                    )
                     installed_files.append(spec.compiled_filename)
 
     save_manifest(target_dir, manifest)
 
     # Print summary
-    print(f"\n[coding-standard] Successfully installed profile(s): {', '.join(valid_profiles)} (v{version})")
+    print(
+        f"\n[coding-standard] Successfully installed profile(s): {', '.join(valid_profiles)} (v{version})"
+    )
     print(f"Target directory: {target_dir}")
     if installed_files:
         print("Installed/Generated files:")
@@ -184,6 +233,7 @@ def main() -> int:
         epilog="""Examples:
   python scripts/install.py --profile c --target ../my_project
   python scripts/install.py --profile rust --target ../my_rust_app
+  python scripts/install.py --profile typescript --target ../my_ts_app
   python scripts/install.py --profile c,python --target ../mixed_project
   python scripts/install.py --profile embedded-c --target ../firmware --force
 """,
@@ -194,7 +244,7 @@ def main() -> int:
         dest="profiles",
         action="append",
         required=True,
-        help="Profile(s) to install (e.g. c, embedded-c, rust, python). Can be specified multiple times or comma-separated.",
+        help="Profile(s) to install (e.g. c, embedded-c, rust, python, typescript, ts). Can be specified multiple times or comma-separated.",
     )
     parser.add_argument(
         "-t",

@@ -37,7 +37,9 @@ class Manifest:
     version: str
     repository: str = "coding-standard"
     updated_at: str = field(
-        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
     )
     profiles: list[str] = field(default_factory=list)
     files: list[ManagedFile] = field(default_factory=list)
@@ -76,11 +78,8 @@ def load_manifest(target_dir: Path) -> Manifest | None:
         return None
 
     content = manifest_path.read_text(encoding="utf-8")
-    if tomllib is not None:
-        data = tomllib.loads(content)
-    else:
-        # Simple fallback parser for basic TOML if tomllib not present
-        data = _parse_simple_toml(content)
+    # Use simple fallback parser when tomllib is unavailable (Python < 3.11)
+    data = tomllib.loads(content) if tomllib is not None else _parse_simple_toml(content)
 
     version = str(data.get("version", "unknown"))
     repository = str(data.get("repository", "coding-standard"))
@@ -138,15 +137,15 @@ def save_manifest(target_dir: Path, manifest: Manifest) -> None:
 def _parse_simple_toml(content: str) -> dict[str, Any]:
     """Fallback parser for minimal TOML structure used by our manifest."""
     data: dict[str, Any] = {"profiles": [], "files": []}
-    current_table: dict[str, Any] | None = None
+    curr_table: dict[str, Any] | None = None
 
     for raw_line in content.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         if line == "[[files]]":
-            current_table = {}
-            data["files"].append(current_table)
+            curr_table = {}
+            data["files"].append(curr_table)
             continue
         if "=" in line:
             key, val = (part.strip() for part in line.split("=", 1))
@@ -164,8 +163,8 @@ def _parse_simple_toml(content: str) -> dict[str, Any]:
             else:
                 parsed_val = val
 
-            if current_table is not None:
-                current_table[key] = parsed_val
+            if curr_table is not None:
+                curr_table[key] = parsed_val
             else:
                 data[key] = parsed_val
 

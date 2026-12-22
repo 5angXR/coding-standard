@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 PROFILE_ALIASES = {
     "embedded-c": "c",
+    "ts": "typescript",
 }
 
-AVAILABLE_PROFILES = ["common", "c", "rust", "python"]
+AVAILABLE_PROFILES = ["common", "c", "rust", "python", "typescript"]
+
+LANGUAGE_PROFILES: tuple[str, ...] = ("c", "rust", "python", "typescript")
+
+UNMANAGED_WRAPPER_FILES: frozenset[str] = frozenset({"ruff.toml", "biome.json", "tsconfig.json"})
 
 
 @dataclass
@@ -75,6 +79,30 @@ PROFILE_SPECS: dict[str, list[ProfileFileSpec]] = {
         ProfileFileSpec(
             src_rel_path="ruff.toml",
             target_rel_path="ruff.toml",
+            is_base=False,
+        ),
+    ],
+    "typescript": [
+        ProfileFileSpec(
+            src_rel_path="biome.base.json",
+            target_rel_path="biome.base.json",
+            is_base=True,
+            compiled_filename="biome.json",
+        ),
+        ProfileFileSpec(
+            src_rel_path="biome.json",
+            target_rel_path="biome.json",
+            is_base=False,
+        ),
+        ProfileFileSpec(
+            src_rel_path="tsconfig.base.json",
+            target_rel_path="tsconfig.base.json",
+            is_base=True,
+            compiled_filename="tsconfig.json",
+        ),
+        ProfileFileSpec(
+            src_rel_path="tsconfig.json",
+            target_rel_path="tsconfig.json",
             is_base=False,
         ),
     ],

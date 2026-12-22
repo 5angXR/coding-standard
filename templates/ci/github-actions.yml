@@ -42,3 +42,4 @@ jobs:
   # - Clang-Format check: clang-format --dry-run --Werror src/*.c
   # - Rustfmt / Clippy: cargo fmt --check && cargo clippy -- -D warnings
   # - Python Ruff: ruff check . && ruff format --check .
+  # - TypeScript Biome & TSC: npx @biomejs/biome ci . && npx tsc --noEmit

@@ -2,12 +2,12 @@
 
 [![CI](https://github.com/5angXR/coding-standard/actions/workflows/ci.yml/badge.svg)](https://github.com/5angXR/coding-standard/actions/workflows/ci.yml)
 
-这是一个独立, 可复用, 跨语言(C, Rust, Python 等)的代码规范与自动化配置仓库.
+这是一个独立, 可复用, 跨语言(C, Rust, Python, TypeScript 等)的代码规范与自动化配置仓库.
 
 ## 1. 核心设计原则
 
 1. **通用原则统一, 语言规范细分**: 通用工程原则(命名, 复杂度, 防御性编程, 资源所有权)全语言一致; 语法与范式按语言特化.
-2. **复用成熟工具**: 基于行业标准工具(`clang-format`,`rustfmt`,`clippy`,`ruff`,`ast-grep`), 不重复造轮子.
+2. **复用成熟工具**: 基于行业标准工具(`clang-format`, `rustfmt`, `clippy`, `ruff`, `biome`, `tsc`, `ast-grep`), 不重复造轮子.
 3. **单源维护与版本化**: 规范源文件在本仓库单源维护, 接入项目通过 `.coding-standard.toml` 锁定版本与文件哈希.
 4. **分层覆盖与无冲突更新**: 核心配置托管在 `.base` 文件中, 项目特异性定制保留在 `.override` 文件中, 上游版本升级时自动合并重编, 彻底避免"定制导致无法升级"的死局.
 5. **安全与零第三方依赖**: 全套管理脚本(`install.py`, `sync.py`, `check.py`)采用纯 Python 3.10+ 标准库实现, 防范路径越界, 严禁静默覆盖用户修改.
@@ -29,13 +29,15 @@ coding-standard/
 │   └── languages/                     # 语言专属详细规范
 │       ├── c.md                       # C 语言规范 (含嵌入式/RTOS/裸机附则)
 │       ├── rust.md                    # Rust 规范 (2021 Edition / API Guidelines)
-│       └── python.md                  # Python 规范 (3.10+ / 现代 PEP 8)
+│       ├── python.md                  # Python 规范 (3.10+ / 现代 PEP 8)
+│       └── typescript.md              # TypeScript 规范 (ES2022+ / Biome + tsc)
 │
 ├── profiles/                          # 语言专属配置模版源文件
 │   ├── common/                        # 通用配置 (.editorconfig, sgconfig.yml, abbreviations.base.toml)
 │   ├── c/                             # C 语言配置 (.clang-format.base)
 │   ├── rust/                          # Rust 配置 (rustfmt.base.toml)
-│   └── python/                        # Python 配置 (ruff.base.toml, ruff.toml)
+│   ├── python/                        # Python 配置 (ruff.base.toml, ruff.toml)
+│   └── typescript/                    # TypeScript 配置 (biome.base.json, biome.json, tsconfig.base.json, tsconfig.json)
 │
 ├── templates/                         # 模板与外部集成示例
 │   ├── git-hooks/                     # Git pre-commit 钩子示例
@@ -79,6 +81,14 @@ python3 /path/to/coding-standard/scripts/install.py \
     --profile python \
     --target ../my_python_project
 ```
+
+#### TypeScript 项目
+```bash
+python3 /path/to/coding-standard/scripts/install.py \
+    --profile typescript \
+    --target ../my_ts_project
+```
+> 注: 支持使用 `--profile ts` 作为别名, 效果相同.
 
 #### 混合语言项目 (例如 C + Python)
 ```bash
@@ -165,6 +175,7 @@ python3 /path/to/coding-standard/scripts/sync.py --target ../my_project
   ```
   `sync.py` 会将基准配置与 override 合并生成 `rustfmt.toml`.
 - **Python 语言**: 项目根目录下的 `ruff.toml` 包含 `extend = "ruff.base.toml"`, 可以直接在 `ruff.toml` 中追加或覆盖规则.
+- **TypeScript 语言**: 项目根目录下的 `biome.json` 与 `tsconfig.json` 分别通过 `"extends"` 继承 `biome.base.json` 与 `tsconfig.base.json`, 可直接在其内追加或覆盖项目私有规则.
 
 ### 4.2 处理直接修改造成的同步冲突
 
@@ -221,7 +232,7 @@ chmod +x ../my_project/.git/hooks/pre-commit
   ast-grep scan
   ```
 - **告警忽略与项目定制**:
-  - **行内压制**: 若因对接外部固件/第三方库等原因无法修改, 可在告警行上一行添加注释忽略:`// ast-grep-ignore` (C/Rust) 或 `# ast-grep-ignore` (Python).
+  - **行内压制**: 若因对接外部固件/第三方库等原因无法修改, 可在告警行上一行添加注释忽略: `// ast-grep-ignore` (C/Rust/TypeScript) 或 `# ast-grep-ignore` (Python).
   - **规则词典定制**: 缩写词典由 `common` 统一维护在 `abbreviations.base.toml` 中; 项目若有领域专属缩写或需豁免特定词汇, 可在项目本地 `.ast-grep-rules/abbreviations.override.toml` 中覆盖(如 `button = ""` 豁免该词), 运行 `sync.py` 自动重新编译生效.
 
 ### 5.4 中文标点转英文标点规约与自动化 (punct-converter)

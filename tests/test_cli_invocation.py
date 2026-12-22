@@ -31,7 +31,7 @@ class TestCliInvocation(unittest.TestCase):
                 sys.executable,
                 str(install_script),
                 "--profile",
-                "c,rust,python",
+                "c,rust,python,typescript",
                 "--target",
                 str(self.project_dir),
             ],
@@ -53,7 +53,9 @@ class TestCliInvocation(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        self.assertEqual(proc_check.returncode, 0, f"check.py failed:\n{proc_check.stderr}\n{proc_check.stdout}")
+        self.assertEqual(
+            proc_check.returncode, 0, f"check.py failed:\n{proc_check.stderr}\n{proc_check.stdout}"
+        )
 
         # 3. Run sync from other_cwd
         proc_sync = subprocess.run(
@@ -67,7 +69,9 @@ class TestCliInvocation(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        self.assertEqual(proc_sync.returncode, 0, f"sync.py failed:\n{proc_sync.stderr}\n{proc_sync.stdout}")
+        self.assertEqual(
+            proc_sync.returncode, 0, f"sync.py failed:\n{proc_sync.stderr}\n{proc_sync.stdout}"
+        )
 
 
 if __name__ == "__main__":

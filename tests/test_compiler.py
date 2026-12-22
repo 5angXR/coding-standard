@@ -1,5 +1,7 @@
 """Unit tests for scripts/lib/compiler.py."""
 
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +11,7 @@ from scripts.lib.compiler import (
     compile_clang_format,
     compile_ruff,
     compile_rustfmt,
+    compile_typescript,
 )
 
 
@@ -135,6 +138,134 @@ class TestCompiler(unittest.TestCase):
         # Verify no blind fix or transform
         self.assertNotIn("fix:", content)
         self.assertNotIn("transform:", content)
+
+    def test_compile_typescript(self):
+        default_biome = self.work_dir / "default_biome.json"
+        default_biome.write_text('{"extends": ["./biome.base.json"]}\n', encoding="utf-8")
+        default_tsconfig = self.work_dir / "default_tsconfig.json"
+        default_tsconfig.write_text('{"extends": "./tsconfig.base.json"}\n', encoding="utf-8")
+
+        out_dir = self.work_dir / "ts_app"
+        out_dir.mkdir()
+        compile_typescript(default_biome, default_tsconfig, out_dir)
+
+        biome_target = out_dir / "biome.json"
+        tsconfig_target = out_dir / "tsconfig.json"
+        self.assertTrue(biome_target.exists())
+        self.assertTrue(tsconfig_target.exists())
+        self.assertIn("./biome.base.json", biome_target.read_text(encoding="utf-8"))
+        self.assertIn("./tsconfig.base.json", tsconfig_target.read_text(encoding="utf-8"))
+
+        # Existing wrappers must not be overwritten
+        biome_target.write_text(
+            '{"extends": ["./biome.base.json"], "custom": true}\n', encoding="utf-8"
+        )
+        tsconfig_target.write_text(
+            '{"extends": "./tsconfig.base.json", "files": []}\n', encoding="utf-8"
+        )
+        compile_typescript(default_biome, default_tsconfig, out_dir)
+        self.assertIn('"custom": true', biome_target.read_text(encoding="utf-8"))
+        self.assertIn('"files": []', tsconfig_target.read_text(encoding="utf-8"))
+
+    def test_compile_ast_grep_rules_for_typescript(self):
+        base_file = self.work_dir / "abbreviations.base.toml"
+        base_file.write_text('current = "curr"\nprevious = "prev"\n', encoding="utf-8")
+        out_file = self.work_dir / ".ast-grep-rules" / "naming.yml"
+
+        compile_ast_grep_rules(base_file, None, out_file, languages=["typescript"])
+        content = out_file.read_text(encoding="utf-8")
+        self.assertIn("id: typescript-naming-current", content)
+        self.assertIn("language: typescript", content)
+        self.assertIn("id: tsx-naming-previous", content)
+        self.assertIn("language: tsx", content)
+        self.assertIn("property_identifier", content)
+        self.assertIn("type_identifier", content)
+        self.assertIn("shorthand_property_identifier", content)
+        self.assertIn("shorthand_property_identifier_pattern", content)
+        self.assertIn("private_property_identifier", content)
+        self.assertIn("    - pattern: $NAME", content)
+        self.assertIn("import_statement", content)
+        self.assertIn("export_clause", content)
+        self.assertNotIn("export_statement", content)
+        self.assertNotIn("id: c-naming-current", content)
+        self.assertNotIn("id: rust-naming-current", content)
+        self.assertNotIn("id: python-naming-current", content)
+
+    @unittest.skipUnless(shutil.which("ast-grep"), "ast-grep not installed")
+    def test_compile_ast_grep_rules_multi_kind_execution(self):
+        base_file = self.work_dir / "abbreviations.base.toml"
+        base_file.write_text('current = "curr"\nprevious = "prev"\n', encoding="utf-8")
+        sgconfig = self.work_dir / "sgconfig.yml"
+        sgconfig.write_text("ruleDirs:\n  - .ast-grep-rules\n", encoding="utf-8")
+        out_file = self.work_dir / ".ast-grep-rules" / "naming.yml"
+
+        compile_ast_grep_rules(
+            base_file,
+            None,
+            out_file,
+            languages=["c", "rust", "typescript"],
+        )
+
+        (self.work_dir / "sample.c").write_text(
+            '#include "current_header.h"\n'
+            "typedef struct CurrentCfg_ { int previous_cnt; } CurrentCfg;\n",
+            encoding="utf-8",
+        )
+        (self.work_dir / "sample.rs").write_text(
+            "use crate::current_mod;\nstruct CurrentCfg { previous_cnt: u32 }\n",
+            encoding="utf-8",
+        )
+        (self.work_dir / "sample.ts").write_text(
+            'import { currentImport } from "./m";\n'
+            "export interface CurrentInterface {\n"
+            "  previousProp: number;\n"
+            "}\n"
+            "export class CurrentService {\n"
+            "  #previousPriv = 1;\n"
+            "}\n"
+            "export function run({ previousShorthand }: { previousShorthand: number }): number {\n"
+            "  return previousShorthand;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (self.work_dir / "sample.tsx").write_text(
+            'import { currentHook } from "./h";\n'
+            "interface CurrentProps { previousTitle: string }\n"
+            "export function View(props: CurrentProps) {\n"
+            "  return <div>{props.previousTitle}</div>;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+
+        proc = subprocess.run(
+            ["ast-grep", "scan"],
+            cwd=str(self.work_dir),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, f"ast-grep failed:\n{proc.stderr}\n{proc.stdout}")
+        out = proc.stdout
+
+        # Excluded imports/includes must not be flagged
+        self.assertNotIn("current_header", out)
+        self.assertNotIn("current_mod", out)
+        self.assertNotIn("currentImport", out)
+        self.assertNotIn("currentHook", out)
+
+        # Multi-kind identifiers must be flagged with interpolated $NAME
+        for expected in (
+            "warning[c-naming-current]: 标识符 'CurrentCfg'",
+            "warning[c-naming-previous]: 标识符 'previous_cnt'",
+            "warning[rust-naming-current]: 标识符 'CurrentCfg'",
+            "warning[rust-naming-previous]: 标识符 'previous_cnt'",
+            "warning[typescript-naming-current]: 标识符 'CurrentInterface'",
+            "warning[typescript-naming-previous]: 标识符 'previousProp'",
+            "warning[typescript-naming-previous]: 标识符 '#previousPriv'",
+            "warning[typescript-naming-previous]: 标识符 'previousShorthand'",
+            "warning[tsx-naming-current]: 标识符 'CurrentProps'",
+            "warning[tsx-naming-previous]: 标识符 'previousTitle'",
+        ):
+            self.assertIn(expected, out)
 
 
 if __name__ == "__main__":

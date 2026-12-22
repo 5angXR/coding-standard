@@ -60,6 +60,34 @@ class TestCheck(unittest.TestCase):
         code = check_project(self.target_dir)
         self.assertNotEqual(code, 0)
 
+    def test_check_typescript_wrapper_customization_and_missing(self):
+        install_profiles(self.target_dir, ["typescript"])
+
+        # Customizing biome.json and tsconfig.json must pass check
+        biome_wrapper = self.target_dir / "biome.json"
+        tsconfig_wrapper = self.target_dir / "tsconfig.json"
+        biome_wrapper.write_text(
+            '{"extends": ["./biome.base.json"], "linter": {"enabled": true}}\n', encoding="utf-8"
+        )
+        tsconfig_wrapper.write_text(
+            '{"extends": "./tsconfig.base.json", "include": ["lib/**/*"]}\n', encoding="utf-8"
+        )
+        self.assertEqual(check_project(self.target_dir), 0)
+
+        # Deleting tsconfig.json must fail check
+        tsconfig_wrapper.unlink()
+        self.assertNotEqual(check_project(self.target_dir), 0)
+
+        # Restore tsconfig.json and delete biome.json -> must fail
+        tsconfig_wrapper.write_text('{"extends": "./tsconfig.base.json"}\n', encoding="utf-8")
+        biome_wrapper.unlink()
+        self.assertNotEqual(check_project(self.target_dir), 0)
+
+    def test_check_typescript_modified_base_fails(self):
+        install_profiles(self.target_dir, ["typescript"])
+        (self.target_dir / "biome.base.json").write_text("{}\n", encoding="utf-8")
+        self.assertNotEqual(check_project(self.target_dir), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

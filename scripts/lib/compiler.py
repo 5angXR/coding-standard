@@ -132,19 +132,70 @@ def compile_ruff(
         ruff_target.write_text(content, encoding="utf-8")
 
 
+def compile_typescript(
+    default_biome_file: Path,
+    default_tsconfig_file: Path,
+    target_dir: Path,
+) -> None:
+    """Ensure default biome.json and tsconfig.json wrappers exist without overwriting local edits."""
+    wrappers = (
+        ("biome.json", default_biome_file),
+        ("tsconfig.json", default_tsconfig_file),
+    )
+    for filename, default_file in wrappers:
+        wrapper_target = target_dir / filename
+        if not wrapper_target.exists():
+            content = default_file.read_text(encoding="utf-8")
+            wrapper_target.write_text(content, encoding="utf-8")
+
+
 LANGUAGE_CONFIGS: dict[str, dict[str, list[str]]] = {
     "c": {
+        "match_kinds": ["identifier", "field_identifier", "type_identifier"],
         "exclude_kinds": ["preproc_include"],
         "exclude_patterns": ["^(__builtin_)"],
     },
     "rust": {
+        "match_kinds": ["identifier", "field_identifier", "type_identifier"],
         "exclude_kinds": ["use_declaration"],
         "exclude_patterns": [],
     },
     "python": {
+        "match_kinds": ["identifier"],
         "exclude_kinds": ["import_statement", "import_from_statement"],
         "exclude_patterns": [],
     },
+    "typescript": {
+        "match_kinds": [
+            "identifier",
+            "property_identifier",
+            "type_identifier",
+            "shorthand_property_identifier",
+            "shorthand_property_identifier_pattern",
+            "private_property_identifier",
+        ],
+        "exclude_kinds": ["import_statement", "export_clause"],
+        "exclude_patterns": [],
+    },
+    "tsx": {
+        "match_kinds": [
+            "identifier",
+            "property_identifier",
+            "type_identifier",
+            "shorthand_property_identifier",
+            "shorthand_property_identifier_pattern",
+            "private_property_identifier",
+        ],
+        "exclude_kinds": ["import_statement", "export_clause"],
+        "exclude_patterns": [],
+    },
+}
+
+PROFILE_TO_AST_LANGS: dict[str, list[str]] = {
+    "c": ["c"],
+    "rust": ["rust"],
+    "python": ["python"],
+    "typescript": ["typescript", "tsx"],
 }
 
 
@@ -157,9 +208,7 @@ def compile_ast_grep_rules(
     """Compile abbreviations.base.toml + optional abbreviations.override.toml -> naming.yml."""
     base_content = base_file.read_text(encoding="utf-8")
     raw_abbrs = _parse_toml_key_values(base_content)
-    abbr_map: dict[str, str] = {
-        k.strip(): v.strip().strip("\"'") for k, v in raw_abbrs.items()
-    }
+    abbr_map: dict[str, str] = {k.strip(): v.strip().strip("\"'") for k, v in raw_abbrs.items()}
 
     if override_file is not None and override_file.exists():
         override_content = override_file.read_text(encoding="utf-8")
@@ -171,17 +220,27 @@ def compile_ast_grep_rules(
             else:
                 abbr_map[k.strip()] = val
 
-    target_langs = (
-        [lang for lang in languages if lang in LANGUAGE_CONFIGS]
-        if languages
-        else list(LANGUAGE_CONFIGS.keys())
-    )
+    if languages:
+        target_langs: list[str] = []
+        for lang in languages:
+            for expanded in PROFILE_TO_AST_LANGS.get(lang, [lang]):
+                if expanded in LANGUAGE_CONFIGS and expanded not in target_langs:
+                    target_langs.append(expanded)
+    else:
+        target_langs = list(LANGUAGE_CONFIGS.keys())
 
     docs: list[str] = []
     for lang in target_langs:
         cfg = LANGUAGE_CONFIGS[lang]
+        match_kinds = cfg.get("match_kinds", ["identifier"])
         exclude_kinds = cfg.get("exclude_kinds", [])
         exclude_patterns = cfg.get("exclude_patterns", [])
+
+        if len(match_kinds) == 1:
+            match_kind_block = f"    - kind: {match_kinds[0]}"
+        else:
+            match_lines = "\n".join(f"        - kind: {k}" for k in match_kinds)
+            match_kind_block = f"    - any:\n{match_lines}"
 
         exclude_kind_block = ""
         if exclude_kinds:
@@ -204,12 +263,11 @@ severity: warning
 message: "标识符 '$NAME' 包含 '{full}', 建议缩写为 '{abbr}'"
 rule:
   all:
-    - kind: identifier
-      pattern: $NAME
+{match_kind_block}
+    - pattern: $NAME
     - regex: "(?i)({full})"
 {exclude_kind_block}{exclude_pattern_block}""".rstrip()
             docs.append(rule_yaml)
 
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text("\n---\n".join(docs) + "\n", encoding="utf-8")
-
