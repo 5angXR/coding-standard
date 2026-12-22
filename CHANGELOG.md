@@ -5,6 +5,23 @@ All notable changes to the `coding-standard` project will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- Added `current = "curr"` and `previous = "prev"` to `profiles/common/abbreviations.base.toml`.
+- Added `typescript` profile (alias `ts`) with `biome.base.json`, `biome.json`, `tsconfig.base.json`, and `tsconfig.json` layered via native `extends`.
+- Added `docs/languages/typescript.md` covering naming, strict typing, functional style, error/async safety, module boundaries, and tooling commands.
+- Added `typescript` and `tsx` `ast-grep` naming rule generation in `scripts/lib/compiler.py` (excluding `import_statement` and `export_clause`).
+- Added 2-space indentation section for TypeScript and JavaScript files in `profiles/common/.editorconfig`.
+
+### Changed
+- Generalized unmanaged project-editable wrapper handling (`ruff.toml`, `biome.json`, `tsconfig.json`) across `install.py` and `sync.py`.
+- Updated `scripts/` internal identifiers from `current` to `curr` (`get_curr_version`, `curr_version`, `curr_table`).
+
+### Fixed
+- Expanded `ast-grep` naming rules to match type, field, property, shorthand property, and private property identifiers across C, Rust, TypeScript, and TSX (`field_identifier`, `type_identifier`, `property_identifier`, `shorthand_property_identifier`, `shorthand_property_identifier_pattern`, `private_property_identifier`).
+- Resolved all `ruff` lint warnings and formatted `scripts/` and `tests/` against `profiles/python/ruff.base.toml`.
+
 ## [0.1.0] - 2026-10-16
 
 ### Added
